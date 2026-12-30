@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT
+description="OpenSSH server (key-only)"
+command="/usr/sbin/sshd"
+command_args="-D -e"
+command_background=true
+pidfile="/run/sshd.pid"
+depend() {
+	need localmount
+	use x606v-usb-net net
+}
+start_pre() {
+	checkpath -d -m 0755 /run/sshd 2>/dev/null || true
+}

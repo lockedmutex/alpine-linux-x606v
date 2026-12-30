@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# POSIX sh (Alpine BusyBox ash) adaptation of omamobile-wifi-start.
+# Hang-safe CONSYS gen4m Wi-Fi bring-up using a synced marker file.
+set -eu
+
+state="${ACHILLES6_WIFI_STATE:-/var/lib/achilles6}"
+marker="$state/wifi-bringup-started"
+dev="${ACHILLES6_WIFI_DEV:-/dev/wmtWifi}"
+
+log() { echo "achilles6-wifi: $*"; }
+
+if [ "${1:-}" = "--retry" ]; then
+	rm -f "$marker"
+fi
+
+if [ -e "$marker" ]; then
+	log "previous bring-up ($(cat "$marker" 2>/dev/null || echo unknown)) did not finish; keeping Wi-Fi off."
+	log "after inspecting logs, retry with: achilles6-wifi-start --retry"
+	exit 0
+fi
+
+if [ ! -w "$dev" ]; then
+	log "$dev not present; skipping Wi-Fi bring-up"
+	exit 0
+fi
+
+mkdir -p "$state"
+date -u +"%Y-%m-%dT%H:%M:%SZ" > "$marker"
+sync
+
+finish() {
+	rm -f "$marker"
+	sync
+}
+
+if ! echo 1 > "$dev"; then
+	finish
+	log "writing $dev failed; cleared hang marker" >&2
+	exit 1
+fi
+finish

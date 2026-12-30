@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+g=/sys/kernel/config/usb_gadget/g1
+if [ ! -d "$g" ]; then
+	mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/ncm.usb0" "$g/functions/acm.GS0"
+	echo 0x1d6b > "$g/idVendor"
+	echo 0x0104 > "$g/idProduct"
+	echo "Lenovo-X606V" > "$g/strings/0x409/manufacturer"
+	echo "TB-X606V Alpine Server" > "$g/strings/0x409/product"
+	echo "x606v-server" > "$g/strings/0x409/serialnumber"
+	echo "NCM + ACM" > "$g/configs/c.1/strings/0x409/configuration"
+	ln -sf "$g/functions/ncm.usb0" "$g/configs/c.1/"
+	ln -sf "$g/functions/acm.GS0" "$g/configs/c.1/"
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+	[ -n "$udc" ] && echo "$udc" > "$g/UDC"
+fi
+ip link set lo up 2>/dev/null || true
+i=0
+while [ "$i" -lt 15 ]; do
+	ip link show usb0 >/dev/null 2>&1 && break
+	i=$((i + 1)); sleep 1
+done
+if ip link show usb0 >/dev/null 2>&1; then
+	ip addr show usb0 | grep -q 172.16.42.1 || ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+	ip link set usb0 up 2>/dev/null || true
+fi

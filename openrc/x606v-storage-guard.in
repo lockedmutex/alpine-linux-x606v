@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Enforce ro=1 on EVERY internal eMMC partition except the verified Alpine root,
+# remove whole-disk /dev/mmcblk[0-9] and RPMB nodes, and chmod 0000 boot0/boot1/gp*.
+TARGET_PARTUUID="@TARGET_PARTUUID@"
+TARGET_PARTNAME="@TARGET_PARTNAME@"
+TARGET_SIZE="@TARGET_SECTORS@"
+for d in /sys/block/mmcblk*; do
+	[ -e "$d" ] || continue
+	base=${d##*/}
+	case "$base" in
+		*boot*|*gp*)
+			[ -b "/dev/$base" ] && blockdev --setro "/dev/$base" 2>/dev/null || true
+			[ -e "/dev/$base" ] && chmod 0000 "/dev/$base" 2>/dev/null || true
+			continue
+			;;
+		*rpmb*)
+			rm -f "/dev/$base" 2>/dev/null || true
+			continue
+			;;
+	esac
+	for p in "$d"/${base}p*; do
+		[ -e "$p" ] || continue
+		name=${p##*/}
+		pn=$(grep -m1 '^PARTNAME=' "$p/uevent" 2>/dev/null | cut -d= -f2)
+		pu=$(grep -m1 '^PARTUUID=' "$p/uevent" 2>/dev/null | cut -d= -f2 | tr 'A-F' 'a-f')
+		sz=$(cat "$p/size" 2>/dev/null || echo 0)
+		if [ "$pu" = "$TARGET_PARTUUID" ] && [ "$pn" = "$TARGET_PARTNAME" ] && [ "$sz" = "$TARGET_SIZE" ]; then
+			continue
+		fi
+		[ -b "/dev/$name" ] && blockdev --setro "/dev/$name" 2>/dev/null || true
+	done
+	rm -f "/dev/$base" 2>/dev/null || true
+done
+for r in /dev/mmcblk*rpmb /dev/rpmb[0-9]*; do
+	[ -e "$r" ] && rm -f "$r" 2>/dev/null || true
+done

@@ -1,0 +1,29 @@
+# Secrets, credentials, device-unique identifiers
+*.pem
+*.key
+authorized_keys
+wpa_supplicant.conf
+*.mac
+*.env
+.env*
+
+# Proprietary firmware & stock backups
+firmware/
+vendor-firmware/
+backups/
+*.bin
+*.cfg
+
+# Build outputs & binary artifacts
+out/
+dist/
+*.img
+*.dtb
+*.cpio
+*.cpio.gz
+*.tar.gz
+*.ko
+*.apk
+*.sha256
+__pycache__/
+*.pyc

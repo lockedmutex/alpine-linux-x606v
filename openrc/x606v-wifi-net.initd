@@ -1,0 +1,31 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT
+description="Non-blocking Wi-Fi auto-connect with stable local MAC (never blocks USB SSH)"
+depend() {
+	need localmount achilles6-wifi
+	after x606v-usb-net sshd
+}
+start() {
+	ebegin "Starting background Wi-Fi (stable MAC + wpa_supplicant + dhcpcd)"
+	if [ ! -s /etc/wpa_supplicant/wpa_supplicant.conf ] || [ ! -d /sys/class/net/wlan0 ]; then
+		ewarn "Wi-Fi config or wlan0 missing; keeping USB SSH only"
+		eend 0; return 0
+	fi
+	if [ ! -s /etc/x606v-wlan.mac ]; then
+		od -An -N5 -tx1 /dev/urandom | awk '{printf "02:%s:%s:%s:%s:%s\n", $1,$2,$3,$4,$5}' > /etc/x606v-wlan.mac
+		chmod 0644 /etc/x606v-wlan.mac
+	fi
+	ip link set wlan0 down 2>/dev/null || true
+	ip link set wlan0 address "$(cat /etc/x606v-wlan.mac)" 2>/dev/null || ewarn "Could not set wlan0 MAC"
+	mkdir -p /run/wpa_supplicant
+	ip link set wlan0 up 2>/dev/null || true
+	/sbin/wpa_supplicant -B -s -Dnl80211 -i wlan0 -c /etc/wpa_supplicant/wpa_supplicant.conf -P /run/wpa_supplicant.pid || { ewarn "wpa_supplicant failed"; eend 0; return 0; }
+	/sbin/dhcpcd -b -4 -t 0 wlan0 >/dev/null 2>&1 || true
+	( sleep 15; /usr/bin/chronyc online >/dev/null 2>&1; /usr/bin/chronyc burst 4/4 >/dev/null 2>&1 ) &
+	eend 0
+}
+stop() {
+	[ -f /run/dhcpcd/wlan0.pid ] && kill "$(cat /run/dhcpcd/wlan0.pid)" 2>/dev/null || true
+	[ -f /run/wpa_supplicant.pid ] && kill "$(cat /run/wpa_supplicant.pid)" 2>/dev/null || true
+	eend 0
+}

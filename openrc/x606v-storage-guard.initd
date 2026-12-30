@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT
+description="Enforce read-only on all non-root internal eMMC partitions"
+depend() {
+	need devfs
+	before localmount
+}
+start() {
+	ebegin "Protecting non-root eMMC partitions read-only"
+	/usr/local/sbin/x606v-storage-guard
+	eend $?
+}

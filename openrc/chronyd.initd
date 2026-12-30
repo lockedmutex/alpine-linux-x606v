@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT
+description="Chrony NTP time synchronization daemon"
+command="/usr/sbin/chronyd"
+command_args="-u chrony"
+pidfile="/run/chrony/chronyd.pid"
+depend() {
+	need localmount
+	use net dns
+}
+start_pre() {
+	checkpath -d -m 0750 -o chrony:chrony /run/chrony 2>/dev/null || checkpath -d -m 0750 /run/chrony
+	checkpath -d -m 0750 -o chrony:chrony /var/lib/chrony 2>/dev/null || checkpath -d -m 0750 /var/lib/chrony
+}

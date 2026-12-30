@@ -1,0 +1,209 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Parameterized Alpine Linux initramfs /init for Lenovo TB-X606V (achilles6_row_call).
+# Mode: @MODE@ ("boot" for persistent switch_root, "install" for RAM-only installer).
+# Target Alpine root is matched strictly by PARTUUID + PARTNAME + sector count.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+mount -t proc proc /proc || true
+mount -t sysfs sysfs /sys || true
+mount -t devtmpfs devtmpfs /dev || true
+mkdir -p /dev/pts /run /tmp /var/log /sys/kernel/config /newroot
+chmod 1777 /tmp
+mount -t devpts devpts /dev/pts || true
+mount -t configfs configfs /sys/kernel/config || true
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run || true
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp || true
+
+TARGET_PARTUUID="@TARGET_PARTUUID@"
+TARGET_PARTNAME="@TARGET_PARTNAME@"
+TARGET_SECTORS="@TARGET_SECTORS@"
+MODE="@MODE@"
+
+log() {
+	echo "x606v-init: $*" > /dev/kmsg 2>/dev/null || echo "x606v-init: $*"
+}
+
+is_internal_emmc() {
+	sys="$1"
+	real=$(readlink -f "$sys" 2>/dev/null || echo "")
+	case "$real" in
+		*11230000.mmc*|*bootdevice*) return 0 ;;
+	esac
+	if [ -r "$sys/device/type" ]; then
+		[ "$(cat "$sys/device/type" 2>/dev/null)" = "MMC" ] && return 0
+	fi
+	return 1
+}
+
+is_target_root_part() {
+	sys="$1"
+	[ -r "$sys/size" ] || return 1
+	sz=$(cat "$sys/size" 2>/dev/null || echo 0)
+	[ "$sz" = "$TARGET_SECTORS" ] || return 1
+	pn=$(grep -m1 '^PARTNAME=' "$sys/uevent" 2>/dev/null | cut -d= -f2)
+	[ "$pn" = "$TARGET_PARTNAME" ] || return 1
+	pu=$(grep -m1 '^PARTUUID=' "$sys/uevent" 2>/dev/null | cut -d= -f2 | tr 'A-F' 'a-f')
+	[ "$pu" = "$TARGET_PARTUUID" ] || return 1
+	return 0
+}
+
+set_ro() {
+	sys="$1"
+	label="$2"
+	name=${sys##*/}
+	[ -r "$sys/ro" ] || return 0
+	[ -b "/dev/$name" ] || return 0
+	blockdev --setro "/dev/$name" 2>/dev/null || log "ERROR: setro failed on /dev/$name ($label)"
+	ro=$(cat "$sys/ro" 2>/dev/null || echo "?")
+	[ "$ro" = "1" ] || log "CRITICAL: /dev/$name ($label) ro=$ro!"
+}
+
+guard_all_ro() {
+	for d in /sys/block/mmcblk*; do
+		[ -e "$d" ] || continue
+		base=${d##*/}
+		for p in "$d"/${base}p*; do
+			[ -e "$p" ] && set_ro "$p" "rescue-part"
+		done
+		set_ro "$d" "rescue-disk"
+	done
+}
+
+guard_non_root_ro() {
+	# Lock down every partition except the verified Alpine root, plus boot0/boot1/rpmb.
+	# Do NOT setro the parent disk (would block writes to the root partition).
+	found=""
+	for d in /sys/block/mmcblk*; do
+		[ -e "$d" ] || continue
+		base=${d##*/}
+		case "$base" in
+			*boot*|*rpmb*)
+				set_ro "$d" "emmc-hwpart"
+				continue
+				;;
+		esac
+		if is_internal_emmc "$d"; then
+			for p in "$d"/${base}p*; do
+				[ -e "$p" ] || continue
+				if is_target_root_part "$p"; then
+					found="/dev/${p##*/}"
+					log "Verified target Alpine root: $found (PARTNAME=$TARGET_PARTNAME sectors=$TARGET_SECTORS)"
+				else
+					set_ro "$p" "internal-protected"
+				fi
+			done
+		else
+			for p in "$d"/${base}p*; do
+				[ -e "$p" ] && set_ro "$p" "removable-part"
+			done
+			set_ro "$d" "removable-disk"
+		fi
+	done
+	echo "$found"
+}
+
+start_usb_rescue() {
+	reason="$1"
+	log "Starting RAM-only USB SSH rescue ($reason)"
+	hostname x606v-rescue
+	g=/sys/kernel/config/usb_gadget/g1
+	if [ ! -d "$g" ]; then
+		mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/ncm.usb0" "$g/functions/acm.GS0"
+		echo 0x1d6b > "$g/idVendor"
+		echo 0x0104 > "$g/idProduct"
+		echo "Lenovo-X606V" > "$g/strings/0x409/manufacturer"
+		echo "TB-X606V Alpine Rescue" > "$g/strings/0x409/product"
+		echo "x606v-rescue" > "$g/strings/0x409/serialnumber"
+		echo "NCM + ACM" > "$g/configs/c.1/strings/0x409/configuration"
+		ln -sf "$g/functions/ncm.usb0" "$g/configs/c.1/"
+		ln -sf "$g/functions/acm.GS0" "$g/configs/c.1/"
+		udc=""
+		i=0
+		while [ "$i" -lt 30 ]; do
+			udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+			[ -n "$udc" ] && break
+			i=$((i + 1)); sleep 1
+		done
+		[ -n "$udc" ] && echo "$udc" > "$g/UDC" && log "USB gadget bound to $udc"
+	fi
+	ip link set lo up 2>/dev/null || true
+	i=0
+	while [ "$i" -lt 15 ]; do
+		ip link show usb0 >/dev/null 2>&1 && break
+		i=$((i + 1)); sleep 1
+	done
+	if ip link show usb0 >/dev/null 2>&1; then
+		ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+		ip link set usb0 up 2>/dev/null || true
+		mkdir -p /etc/dropbear
+		chmod 700 /etc/dropbear /root/.ssh
+		chmod 600 /root/.ssh/authorized_keys
+		/usr/sbin/dropbear -s -g -j -k -R -E -p 172.16.42.1:22 >/dev/kmsg 2>&1 &
+		log "Dropbear SSH (key-only) listening on 172.16.42.1:22"
+	fi
+	(
+		while true; do
+			[ -e /dev/ttyGS0 ] && setsid -c /bin/sh </dev/ttyGS0 >/dev/ttyGS0 2>&1
+			sleep 1
+		done
+	) &
+	log "Rescue ready ($reason)"
+	while true; do
+		[ -e /dev/ttyS0 ] && setsid -c /bin/sh </dev/ttyS0 >/dev/ttyS0 2>&1
+		sleep 5
+	done
+}
+
+TARGET_DEV=""
+i=0
+while [ "$i" -lt 15 ]; do
+	TARGET_DEV=$(guard_non_root_ro | tail -n 1)
+	[ -n "$TARGET_DEV" ] && break
+	i=$((i + 1)); sleep 1
+done
+
+guard_non_root_ro >/dev/null
+echo "$TARGET_DEV" > /run/target-root-dev
+
+if [ "$MODE" = "install" ]; then
+	if [ -z "$TARGET_DEV" ]; then
+		guard_all_ro
+		start_usb_rescue "target-not-found"
+	fi
+	start_usb_rescue "installer-ready:$TARGET_DEV"
+fi
+
+if grep -qw 'x606v\.rescue=1' /proc/cmdline 2>/dev/null; then
+	guard_all_ro
+	start_usb_rescue "cmdline-rescue"
+fi
+
+if [ -z "$TARGET_DEV" ]; then
+	guard_all_ro
+	start_usb_rescue "root-partition-not-found"
+fi
+
+log "Mounting $TARGET_DEV as ext4 root (noautoformat)..."
+if ! mount -t ext4 -o rw,noatime,errors=remount-ro "$TARGET_DEV" /newroot 2>/dev/kmsg; then
+	guard_all_ro
+	start_usb_rescue "ext4-mount-failed"
+fi
+
+if [ ! -x /newroot/sbin/init ] || [ ! -f /newroot/etc/alpine-release ]; then
+	umount /newroot 2>/dev/null || true
+	guard_all_ro
+	start_usb_rescue "invalid-rootfs"
+fi
+
+log "Switching root to $TARGET_DEV (/sbin/init)"
+mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run /newroot/tmp
+mount --move /dev /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /run /newroot/run
+umount /tmp 2>/dev/null || true
+exec switch_root /newroot /sbin/init
+guard_all_ro
+start_usb_rescue "switch-root-failed"

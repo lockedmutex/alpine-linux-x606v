@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT
+description="Bring up MediaTek CONSYS gen4m Wi-Fi (hang-safe, non-blocking)"
+depend() {
+	need localmount modules
+	after x606v-usb-net sshd
+}
+start() {
+	ebegin "Loading MT6765 CONSYS Wi-Fi stack"
+	for mod in crc8 mtk_btif_drv wmt_drv wmt_chrdev_wifi wlan_drv_gen4m; do
+		modprobe "$mod" 2>/dev/null || true
+	done
+	/usr/local/sbin/achilles6-wifi-start || ewarn "achilles6-wifi-start failed; keeping USB SSH only"
+	eend 0
+}
+stop() {
+	[ -w /dev/wmtWifi ] && echo 0 > /dev/wmtWifi 2>/dev/null || true
+	eend 0
+}
