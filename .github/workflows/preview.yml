@@ -86,5 +86,6 @@ jobs:
             --verify-tag --prerelease --latest=false \
             --title "Alpine Linux TB-X606V $GITHUB_REF_NAME preview" \
             --notes "CI build only; hardware validation has not been performed on this bundle. The unsigned boot image is for inspection and cannot start the installed Alpine system. It contains no device profile or recovery credentials." \
-            boot-ci-preview-unsigned.img modules.tar.gz kernel.config \
-            mt6765-lenovo-tb-x606v.dtb build-metadata.txt alpine-inputs.txt SHA256SUMS
+            boot-ci-preview-unsigned.img Image.gz System.map modules.tar.gz kernel.config \
+            mt6765-lenovo-tb-x606v.dtb kernel-build.txt build-metadata.txt alpine-inputs.txt \
+            kernel-*.tar.gz SHA256SUMS

@@ -8,7 +8,7 @@ tasks:
         printf '%s\n' 'Available tasks: upgrade, upgrade:sign, upgrade:verify, preview, preview:verify'
 
   upgrade:
-    desc: Build the unsigned upgrade image and matching modules
+    desc: Package the upgrade image, preferring a matching released kernel
     cmds:
       - sh scripts/upgrade.sh build
 

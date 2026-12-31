@@ -1,5 +1,6 @@
 [kernel]
 url = "https://github.com/lockedmutex/linux-x606v-mt8768ct.git"
+release_repository = "lockedmutex/alpine-linux-x606v"
 commit = "749faa11e89d73fa40f60567a7968f6391bc4cda"
 release = "7.3.5-x606v-lockedmutex-v0.2.0"
 llvm = "23.1.8"

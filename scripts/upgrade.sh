@@ -81,7 +81,7 @@ kbuild() {
 }
 
 verify_kernel_config() {
-	resolved_config=$kernel_out/.config
+	resolved_config=$1
 	if grep -q '^CONFIG_RUST=[ym]$' "$resolved_config"; then
 		fail "The pinned kernel profile must not enable Rust"
 	fi
@@ -99,7 +99,9 @@ verify_kernel_config() {
 }
 
 build_kernel() {
-	revision=$(config build.toml kernel commit)
+	require git make clang ld.lld nproc depmod modinfo
+	[ "$(clang --version | awk 'NR == 1 {print $3}')" = "$llvm" ] || fail "Clang $llvm is required"
+	[ "$(ld.lld --version | awk 'NR == 1 {print $2}')" = "$llvm" ] || fail "LLD $llvm is required"
 	source=$project/out/kernel-source
 	kernel_out=$project/out/kernel-build
 	if [ ! -d "$source/.git" ]; then
@@ -116,13 +118,65 @@ build_kernel() {
 	mkdir -p "$kernel_out"
 	kbuild rabbit_r1_defconfig lenovo-tb-x606v-server.config
 	kbuild syncconfig
-	verify_kernel_config
+	verify_kernel_config "$kernel_out/.config"
 	actual_release=$(kbuild -s --no-print-directory kernelrelease)
 	[ "$actual_release" = "$release" ] || fail "Unexpected kernel release: $actual_release"
 	kbuild -j "${JOBS:-$(nproc)}" Image.gz dtbs modules
 	kbuild INSTALL_MOD_PATH="$work/modules" INSTALL_MOD_STRIP=1 modules_install
 	rm -f "$work/modules/lib/modules/$release/build" "$work/modules/lib/modules/$release/source"
 	depmod -b "$work/modules" "$release"
+	stage_kernel
+}
+
+stage_kernel() {
+	boot=$kernel_out/arch/arm64/boot
+	mkdir "$kernel_files"
+	cp "$kernel_out/.config" "$kernel_files/kernel.config"
+	cp "$kernel_out/System.map" "$boot/Image.gz" \
+		"$boot/dts/mediatek/mt6765-lenovo-tb-x606v.dtb" "$kernel_files/"
+	find "$work/modules" -name '*.ko' -exec sh -ec '
+		release=$1; shift
+		for module do
+			vermagic=$(modinfo -F vermagic "$module")
+			[ "${vermagic%% *}" = "$release" ] || { printf "Wrong vermagic: %s\n" "$module" >&2; exit 1; }
+		done
+	' sh "$release" {} +
+	[ -s "$work/modules/lib/modules/$release/modules.dep" ] || fail "Module dependency index is missing"
+	tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 \
+		-C "$work/modules" -cf "$work/modules.tar" lib/modules
+	gzip -n -c "$work/modules.tar" > "$kernel_files/modules.tar.gz"
+	printf 'kernel_commit=%s\nkernel_release=%s\nllvm=%s\n' \
+		"$revision" "$release" "$llvm" > "$kernel_files/kernel-build.txt"
+}
+
+select_kernel() {
+	kernel_files=$work/kernel
+	kernel_origin=source
+	requested_source=${X606V_KERNEL_SOURCE:-auto}
+	case $requested_source in
+		auto|release|source) ;;
+		*) fail "X606V_KERNEL_SOURCE must be auto, release, or source" ;;
+	esac
+	if [ "$mode" = boot ] && [ "$requested_source" != source ]; then
+		set --
+		if [ "${X606V_OFFLINE:-0}" != 0 ]; then
+			set -- --offline
+		fi
+		if python3 scripts/fetch-kernel.py \
+			--repository "$(config build.toml kernel release_repository)" \
+			--commit "$revision" --release "$release" --llvm "$llvm" \
+			--cache "$project/out/kernel-releases" --output "$kernel_files" "$@"; then
+			verify_kernel_config "$kernel_files/kernel.config"
+			kernel_origin=release
+			return
+		else
+			status=$?
+		fi
+		[ "$status" -eq 3 ] || fail "Unable to use the released kernel bundle"
+		[ "$requested_source" = auto ] || fail "A released kernel bundle was required"
+		printf 'No matching kernel release; building the pinned source instead\n'
+	fi
+	build_kernel
 }
 
 read_profile() {
@@ -177,31 +231,26 @@ build_ramdisk() {
 
 stage_upgrade() {
 	destination=$work/artifacts
-	boot=$kernel_out/arch/arm64/boot
 	mkdir "$destination"
-	cp "$kernel_out/.config" "$destination/kernel.config"
-	cp "$boot/dts/mediatek/mt6765-lenovo-tb-x606v.dtb" "$destination/"
-	python3 scripts/package-bootimg.py --kernel-raw "$boot/Image" --kernel-gz "$boot/Image.gz" \
+	cp "$kernel_files/"* "$destination/"
+	gzip -dc "$kernel_files/Image.gz" > "$work/Image"
+	python3 scripts/package-bootimg.py --kernel-raw "$work/Image" --kernel-gz "$kernel_files/Image.gz" \
 		--dtb "$destination/mt6765-lenovo-tb-x606v.dtb" --ramdisk "$work/initramfs.cpio.gz" \
 		--output "$destination/$image_name"
-	tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 \
-		-C "$work/modules" -cf "$work/modules.tar" lib/modules
-	gzip -n -c "$work/modules.tar" > "$destination/modules.tar.gz"
-	find "$work/modules" -name '*.ko' -exec sh -ec '
-		release=$1; shift
-		for module do
-			vermagic=$(modinfo -F vermagic "$module")
-			[ "${vermagic%% *}" = "$release" ] || { printf "Wrong vermagic: %s\n" "$module" >&2; exit 1; }
-		done
-	' sh "$release" {} +
-	[ -s "$work/modules/lib/modules/$release/modules.dep" ] || fail "Module dependency index is missing"
 	cp "$work/downloads" "$destination/alpine-inputs.txt"
-	printf 'kernel_commit=%s\nkernel_release=%s\nllvm=%s\nimage_mode=%s\nvalidation=offline-only\n' \
-		"$revision" "$release" "$llvm" "$mode" > "$destination/build-metadata.txt"
+	cp "$kernel_files/kernel-build.txt" "$destination/build-metadata.txt"
+	printf 'kernel_origin=%s\nimage_mode=%s\nvalidation=offline-only\n' \
+		"$kernel_origin" "$mode" >> "$destination/build-metadata.txt"
+	if [ "$mode" = preview ]; then
+		tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 \
+			-C "$kernel_files" -cf "$work/kernel.tar" Image.gz System.map kernel-build.txt \
+			kernel.config modules.tar.gz mt6765-lenovo-tb-x606v.dtb
+		gzip -n -c "$work/kernel.tar" > "$destination/kernel-$revision.tar.gz"
+	fi
 	(
 		cd "$destination"
-		sha256sum "$image_name" modules.tar.gz kernel.config \
-			mt6765-lenovo-tb-x606v.dtb build-metadata.txt alpine-inputs.txt > SHA256SUMS
+		sha256sum -- * > "$work/SHA256SUMS"
+		mv "$work/SHA256SUMS" SHA256SUMS
 		sha256sum -c SHA256SUMS
 	)
 	mv -T "$destination" "$artifacts"
@@ -244,11 +293,10 @@ esac
 
 case ${1:-} in
 	build|preview)
-		require python3 git make clang ld.lld nproc tar gzip cpio curl sha256sum depmod modinfo
+		require python3 tar gzip cpio curl sha256sum
 		llvm=$(config build.toml kernel llvm)
 		release=$(config build.toml kernel release)
-		[ "$(clang --version | awk 'NR == 1 {print $3}')" = "$llvm" ] || fail "Clang $llvm is required"
-		[ "$(ld.lld --version | awk 'NR == 1 {print $2}')" = "$llvm" ] || fail "LLD $llvm is required"
+		revision=$(config build.toml kernel commit)
 		if [ "$mode" = boot ]; then
 			require ssh-keygen
 			read_profile
@@ -256,7 +304,7 @@ case ${1:-} in
 		start_work
 		[ ! -e "$artifacts" ] || fail "Move the existing $artifacts bundle before rebuilding"
 		download_inputs
-		build_kernel
+		select_kernel
 		build_ramdisk
 		stage_upgrade
 		;;
