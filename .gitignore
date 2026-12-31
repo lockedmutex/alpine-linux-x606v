@@ -1,3 +1,6 @@
+# Local agent instructions
+/AGENTS.md
+
 # Secrets, credentials, device-unique identifiers
 *.pem
 *.key
