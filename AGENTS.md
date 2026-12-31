@@ -1,4 +1,4 @@
-# Contributing to `alpine-linux-x606v`
+# Agent instructions for `alpine-linux-x606v`
 
 ## Commit & Signing Requirements
 
@@ -24,7 +24,7 @@
 
 ## Source-Only Policy
 
-This repository publishes **source only**. Never commit:
+Keep the Git tree **source only**. Never commit:
 
 - Prebuilt boot images (`*.img`), initramfs archives (`*.cpio.gz`), rootfs tarballs (`*.tar.gz`), kernel modules (`*.ko`), or APKs (`*.apk`)
 - Personal SSH public/private keys (`authorized_keys`, `*.key`, `id_*`), server host keys, or AVB private keys (`*.pem`)
