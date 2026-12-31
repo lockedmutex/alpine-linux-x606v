@@ -1,5 +1,20 @@
 # Known Limitations — `v0.1.0`
 
+## Userspace requirements for the `v0.2.0` kernel candidate
+
+- Keep `maxcpus=4 clk_ignore_unused` in the boot image and use an OpenRC
+  service to bring CPUs 4–7 online sequentially after boot. Keep a way to
+  disable secondary CPU activation for recovery.
+- Install the new kernel's matching modules and run `depmod` for its
+  release before rebooting. Leave the recovery kernel's modules installed.
+- Scope the storage guard to internal eMMC. Do not apply its read-only
+  policy to the external microSD device.
+- Keep charge limiting enabled and verify that the configured thresholds
+  and temperature inputs work with the kernel's software JEITA policy.
+- Start the headless services after their dependencies are ready. For a
+  tunneled server, check DNS readiness before starting the tunnel and
+  confirm both the local service and tunnel process after boot.
+
 - **Four active CPU cores (`nr_cpus=4`):** Cluster 1 (`cpu4–cpu7`) hangs during early boot (`spmc: power on core 1.0/1.1` never emits `psci: core 1:x ON`), triggering a hardware watchdog reset at `~23.3 s`.
 - **`clk_ignore_unused` required:** Gating unused clocks at `0.89 s` triggers a `~60 s` BL31/WDT reset loop.
 - **External microSD enumeration failure (`11240000.mmc`):** Card-detect probes but enumeration fails (`cmd=8/55 error=0x2`); check `cd-gpios` polarity, `vmch`/`vmc` regulators, and `pinctrl`/`sd-uhs-*` settings.
