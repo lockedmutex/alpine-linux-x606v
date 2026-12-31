@@ -3,7 +3,7 @@ url = "https://github.com/lockedmutex/linux-x606v-mt8768ct.git"
 commit = "749faa11e89d73fa40f60567a7968f6391bc4cda"
 release = "7.3.5-x606v-lockedmutex-v0.2.0"
 llvm = "23.1.8"
-config_sha256_without_compiler_banner = "44ca367be9c91a48723462158070e062b36057df6b14335a1fc4edcc2e08a7d5"
+config_sha256_without_host_probes = "83d21d9d3e207d1c733039cdae6758e037646c2e9e1e1298520d9897b8aed10a"
 
 [alpine]
 mirror = "https://dl-cdn.alpinelinux.org/alpine"

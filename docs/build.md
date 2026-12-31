@@ -42,9 +42,10 @@ hardware test before it can be called a known-good replacement.
 Pull requests and pushes to `main` build a preview on a GitHub-hosted
 `ubuntu-latest` runner. An LLVM setup action installs the official Linux toolchain
 at the version pinned in `build.toml`, directly on the runner. The
-configuration check ignores only the compiler’s descriptive banner
-because the upstream and Fedora builds report different text. Compiler
-versions and the rest of the kernel configuration are still checked.
+configuration check ignores the descriptive compiler banner, the pahole
+version probe, and Rust compiler probes for this Rust-disabled kernel.
+It still checks the LLVM versions and kernel feature settings, including
+BTF support. The build requires pahole 1.31 or newer.
 Download the verified bundle under **Actions**, or start a build
 manually from the **Build preview** workflow.
 

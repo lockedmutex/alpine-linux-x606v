@@ -80,6 +80,24 @@ kbuild() {
 		KCFLAGS=-mtune=cortex-a53 "$@"
 }
 
+verify_kernel_config() {
+	resolved_config=$kernel_out/.config
+	if grep -q '^CONFIG_RUST=[ym]$' "$resolved_config"; then
+		fail "The pinned kernel profile must not enable Rust"
+	fi
+	pahole_version=$(sed -n 's/^CONFIG_PAHOLE_VERSION=//p' "$resolved_config")
+	[ "${pahole_version:-0}" -ge 131 ] || fail "pahole 1.31 or newer is required"
+
+	normalized_config=$work/kernel.config.normalized
+	sed -E '/^CONFIG_(CC_VERSION_TEXT|PAHOLE_VERSION|RUSTC_VERSION|RUSTC_LLVM_VERSION|RUSTC_LLVM_MAJOR_VERSION|RUSTC_CLANG_LLVM_COMPATIBLE|RUSTC_HAS_[A-Z0-9_]+)=/d' \
+		"$resolved_config" > "$normalized_config"
+	expected_digest=$(config build.toml kernel config_sha256_without_host_probes)
+	if ! printf '%s  %s\n' "$expected_digest" "$normalized_config" | sha256sum -c -; then
+		sha256sum "$normalized_config" >&2
+		fail "Resolved kernel configuration differs from the pinned profile"
+	fi
+}
+
 build_kernel() {
 	revision=$(config build.toml kernel commit)
 	source=$project/out/kernel-source
@@ -98,9 +116,7 @@ build_kernel() {
 	mkdir -p "$kernel_out"
 	kbuild rabbit_r1_defconfig lenovo-tb-x606v-server.config
 	kbuild syncconfig
-	config_digest=$(config build.toml kernel config_sha256_without_compiler_banner)
-	sed '/^CONFIG_CC_VERSION_TEXT=/d' "$kernel_out/.config" > "$work/kernel.config.normalized"
-	printf '%s  %s\n' "$config_digest" "$work/kernel.config.normalized" | sha256sum -c -
+	verify_kernel_config
 	actual_release=$(kbuild -s --no-print-directory kernelrelease)
 	[ "$actual_release" = "$release" ] || fail "Unexpected kernel release: $actual_release"
 	kbuild -j "${JOBS:-$(nproc)}" Image.gz dtbs modules
