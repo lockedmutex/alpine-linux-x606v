@@ -1,6 +1,14 @@
 # Kernel notes from the original bring-up
 
-## Userspace requirements for the `v0.2.0` kernel candidate
+## Userspace requirements for v0.3.0
+
+The v0.3.0 kernel source changes the Lenovo DTB to keep VMODEM enabled
+after regulator cleanup. Install modules for
+`7.3.5-lockedmutex-v0.3.0`. Check the pinned kernel commit and DTB
+when identifying this update. After 35 seconds of uptime, verify that
+`/sys/class/devfreq/10012000.dvfsrc:dram/trans_stat` shows increasing
+transitions under intermittent load and that `wait_timeouts` and
+`idle_timeouts` in `/sys/bus/platform/devices/10012000.dvfsrc/` stay zero.
 
 - Keep `maxcpus=4 clk_ignore_unused` in the boot image and use an OpenRC
   service to bring CPUs 4–7 online sequentially after boot. Keep a way to

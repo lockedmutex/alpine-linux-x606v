@@ -1,10 +1,10 @@
 [kernel]
 url = "https://github.com/lockedmutex/linux-x606v-mt8768ct.git"
 release_repository = "lockedmutex/alpine-linux-x606v"
-commit = "749faa11e89d73fa40f60567a7968f6391bc4cda"
-release = "7.3.5-x606v-lockedmutex-v0.2.0"
+commit = "11097345f7b02a5b0dc6a4b7174454d52658617b"
+release = "7.3.5-lockedmutex-v0.3.0"
 llvm = "23.1.8"
-config_sha256_without_host_probes = "83d21d9d3e207d1c733039cdae6758e037646c2e9e1e1298520d9897b8aed10a"
+config_sha256_without_host_probes = "61a40889f6d638e47c897cec40e6ff82d57485a051ba856dab5314c3da3380f0"
 
 [alpine]
 mirror = "https://dl-cdn.alpinelinux.org/alpine"

@@ -41,7 +41,7 @@ command line. It does not copy the old boot header’s image ID or the
 old initramfs archive. The generated image still needs a supervised
 hardware test before it can be called a known-good replacement.
 
-[kernel build prerequisites]: https://github.com/lockedmutex/linux-x606v-mt8768ct/tree/v0.2.0#building
+[kernel build prerequisites]: https://github.com/lockedmutex/linux-x606v-mt8768ct/tree/v0.3.0#building
 
 ## Build on GitHub
 
