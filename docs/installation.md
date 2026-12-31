@@ -15,7 +15,7 @@
 ```sh
 make -C linux-x606v-mt8768ct O=out-v0.1.0 ARCH=arm64 LLVM=1 \
   LOCALVERSION= KBUILD_BUILD_USER=lockedmutex KBUILD_BUILD_HOST=x606v-builder \
-  rabbit_r1_defconfig x606v-server.config
+  rabbit_r1_defconfig lenovo-tb-x606v-server.config
 
 make -C linux-x606v-mt8768ct O=out-v0.1.0 ARCH=arm64 LLVM=1 -j"$(nproc)" \
   LOCALVERSION= KBUILD_BUILD_USER=lockedmutex KBUILD_BUILD_HOST=x606v-builder \
