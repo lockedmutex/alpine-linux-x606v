@@ -1,4 +1,7 @@
-# Recovery Guide — alpine-x606v (`v0.1.0`)
+# Historical recovery guide (v0.1.0)
+
+This guide describes the original images. See [What each image does](images.md)
+for the current upgrade image’s rescue behavior.
 
 ## Recovery Matrix
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 # POSIX sh (Alpine BusyBox ash) adaptation of omamobile-wifi-start.
 # Hang-safe CONSYS gen4m Wi-Fi bring-up using a synced marker file.
 set -eu

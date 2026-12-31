@@ -1,4 +1,7 @@
-# Installation Guide — alpine-x606v (`v0.1.0`)
+# Historical installation guide (v0.1.0)
+
+These instructions describe the earlier manual build. For the current
+upgrade builder, see [Build a kernel upgrade](build.md).
 
 ## Prerequisites
 

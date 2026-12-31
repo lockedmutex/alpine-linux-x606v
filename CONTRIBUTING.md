@@ -1,4 +1,4 @@
-# Contributing to `alpine-x606v`
+# Contributing to `alpine-linux-x606v`
 
 ## Commit & Signing Requirements
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 """
 Reusable Android boot header v2 packager for Lenovo TB-X606V (MT8768CT / MT6765).
 
@@ -12,6 +12,7 @@ fdtoverlay check against stock dtbo).
 NEVER flashes anything!
 """
 import argparse
+import gzip
 import hashlib
 import os
 import shutil
@@ -19,7 +20,7 @@ import struct
 import subprocess
 import tempfile
 
-DEFAULT_CMDLINE = "bootopt=64S3,32N2,64N2 console=ttyS0,921600n1 panic=10 nr_cpus=4 clk_ignore_unused"
+DEFAULT_CMDLINE = "bootopt=64S3,32N2,64N2 console=ttyS0,921600n1 panic=10 maxcpus=4 clk_ignore_unused"
 DEFAULT_PART_SIZE = 33554432
 
 
@@ -33,12 +34,12 @@ def align(n: int, p: int) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Package X606V Android v2 boot image")
-    ap.add_argument("--base-boot", required=True, help="Reference Android v2 boot.img (for header geometry & dt_table metadata)")
+    ap.add_argument("--base-boot", help="Optional reference for legacy header compatibility")
     ap.add_argument("--kernel-gz", required=True, help="Compressed ARM64 Image.gz")
     ap.add_argument("--kernel-raw", required=True, help="Uncompressed ARM64 Image (for bounds check)")
     ap.add_argument("--dtb", required=True, help="Raw compiled FDT (.dtb)")
     ap.add_argument("--ramdisk", required=True, help="External initramfs (.cpio.gz)")
-    ap.add_argument("--avb-key", required=True, help="RSA-2048 private key PEM for AVB footer")
+    ap.add_argument("--avb-key", help="RSA-2048 private key PEM for AVB footer")
     ap.add_argument("--output", required=True, help="Output boot image path")
     ap.add_argument("--wrapped-dtb-out", help="Optional path to also write wrapped dt_table image")
     ap.add_argument("--cmdline", default=DEFAULT_CMDLINE, help="Kernel cmdline")
@@ -48,25 +49,30 @@ def main() -> None:
     ap.add_argument("--avb-salt", help="Optional deterministic hex salt for avbtool")
     args = ap.parse_args()
 
-    base = open(args.base_boot, "rb").read()
-    assert base[:8] == b"ANDROID!", "Base image is not an Android boot image"
-    k_sz0, k_addr, r_sz0, r_addr, s_sz, s_addr, tags_addr, page_sz, hdr_ver, os_ver = struct.unpack_from("<10I", base, 8)
-    assert hdr_ver == 2 and page_sz == 2048, f"Unexpected header v{hdr_ver} page {page_sz}"
-    name = base[48:64]
-    id_bytes = base[576:608]
-    extra_cmdline = base[608:1632]
-    rec_dtbo_sz, rec_dtbo_off, hdr_sz, _dtb_sz0, dtb_addr = struct.unpack_from("<IQIIQ", base, 1632)
+    k_addr, r_addr, s_addr, tags_addr = 0x40080000, 0x51B00000, 0x40F00000, 0x47880000
+    page_sz, hdr_ver, os_ver, hdr_sz, dtb_addr = 2048, 2, 0x14000166, 1660, 0x47880000
+    name, id_bytes, extra_cmdline = bytes(16), bytes(32), bytes(1024)
+    old_custom = bytes(16)
+    s_sz, rec_dtbo_sz, rec_dtbo_off = 0, 0, 0
 
-    k_off0 = page_sz
-    r_off0 = k_off0 + align(k_sz0, page_sz)
-    d_off0 = r_off0 + align(r_sz0, page_sz) + align(s_sz, page_sz) + align(rec_dtbo_sz, page_sz)
-    old_dt_hdr = base[d_off0:d_off0 + 64]
-    magic, _total_sz, dt_hdr_sz, entry_sz, entry_cnt, entries_off, dt_page_sz, dt_ver = struct.unpack_from(">8I", old_dt_hdr, 0)
-    assert magic == 0xd7b7ab1e and dt_hdr_sz == 32 and entry_sz == 32 and entry_cnt == 1 and entries_off == 32 and dt_page_sz == 2048 and dt_ver == 0
-    old_custom = old_dt_hdr[48:64]
+    if args.base_boot:
+        with open(args.base_boot, "rb") as source:
+            base = source.read()
+        assert base[:8] == b"ANDROID!", "Base image is not an Android boot image"
+        k_sz0, k_addr, r_sz0, r_addr, s_sz, s_addr, tags_addr, page_sz, hdr_ver, os_ver = struct.unpack_from("<10I", base, 8)
+        assert hdr_ver == 2 and page_sz == 2048, f"Unexpected header v{hdr_ver} page {page_sz}"
+        name, id_bytes, extra_cmdline = base[48:64], base[576:608], base[608:1632]
+        rec_dtbo_sz, rec_dtbo_off, hdr_sz, _dtb_sz0, dtb_addr = struct.unpack_from("<IQIIQ", base, 1632)
+        assert not (s_sz or rec_dtbo_sz or rec_dtbo_off), "Unsupported second stage or recovery DTBO"
+        dt_off = page_sz + align(k_sz0, page_sz) + align(r_sz0, page_sz)
+        old_dt_hdr = base[dt_off:dt_off + 64]
+        magic, _total_sz, dt_hdr_sz, entry_sz, entry_cnt, entries_off, dt_page_sz, dt_ver = struct.unpack_from(">8I", old_dt_hdr)
+        assert (magic, dt_hdr_sz, entry_sz, entry_cnt, entries_off, dt_page_sz, dt_ver) == (0xd7b7ab1e, 32, 32, 1, 32, 2048, 0)
+        old_custom = old_dt_hdr[48:64]
 
     kernel_gz = open(args.kernel_gz, "rb").read()
     k_raw = open(args.kernel_raw, "rb").read()
+    assert gzip.decompress(kernel_gz) == k_raw, "Image.gz does not match Image"
     assert k_raw[56:60] == b"ARM\x64", "Invalid ARM64 Image magic"
     image_size = struct.unpack_from("<Q", k_raw, 16)[0]
     assert k_addr + image_size <= dtb_addr, f"Kernel overlaps DTB: {k_addr + image_size:#x} > {dtb_addr:#x}"
@@ -104,8 +110,13 @@ def main() -> None:
     raw += ramdisk + b"\x00" * (align(len(ramdisk), page_sz) - len(ramdisk))
     raw += dt_table + b"\x00" * (align(len(dt_table), page_sz) - len(dt_table))
 
+    assert align(len(raw), 4096) + 69632 <= args.part_size, "Insufficient partition space for AVB"
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     open(args.output, "wb").write(raw)
+
+    if not args.avb_key:
+        print(f"Unsigned image: {args.output}")
+        return
 
     avb_cmd = [
         "avbtool", "add_hash_footer", "--image", args.output,

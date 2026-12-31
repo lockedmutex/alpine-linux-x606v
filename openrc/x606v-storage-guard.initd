@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 description="Enforce read-only on all non-root internal eMMC partitions"
 depend() {
 	need devfs

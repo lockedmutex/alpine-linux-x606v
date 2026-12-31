@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 """
 Parameterized Alpine Linux ARM64 rootfs builder for Lenovo TB-X606V (MT8768CT).
 

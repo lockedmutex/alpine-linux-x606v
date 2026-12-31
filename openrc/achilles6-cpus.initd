@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 # Optional (not enabled by default on v0.1.0; nr_cpus=4 required while cluster 1 is unresolved)
 description="Bring cluster1 CPUs (cpu4..7) online after early boot"
 depend() {

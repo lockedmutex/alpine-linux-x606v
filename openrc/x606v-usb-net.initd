@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 description="Persistent USB NCM (172.16.42.1/24) + ACM recovery interface"
 depend() {
 	need devfs localmount

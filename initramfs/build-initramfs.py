@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 """
 Build an Alpine Linux initramfs (.cpio.gz) from a prepared sysroot directory
 and alpine-x606v/initramfs/init.in template.

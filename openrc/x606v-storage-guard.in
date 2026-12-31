@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 # Enforce ro=1 on EVERY internal eMMC partition except the verified Alpine root,
 # remove whole-disk /dev/mmcblk[0-9] and RPMB nodes, and chmod 0000 boot0/boot1/gp*.
 TARGET_PARTUUID="@TARGET_PARTUUID@"

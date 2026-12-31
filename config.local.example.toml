@@ -1,0 +1,7 @@
+[root]
+partuuid = ""
+partname = "userdata"
+sectors = 0
+
+[rescue]
+ssh_pubkey = ""

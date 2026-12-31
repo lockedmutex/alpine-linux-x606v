@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 description="Non-blocking Wi-Fi auto-connect with stable local MAC (never blocks USB SSH)"
 depend() {
 	need localmount achilles6-wifi

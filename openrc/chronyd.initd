@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 description="Chrony NTP time synchronization daemon"
 command="/usr/sbin/chronyd"
 command_args="-u chrony"

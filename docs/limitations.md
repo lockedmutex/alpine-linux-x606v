@@ -1,4 +1,4 @@
-# Known Limitations — `v0.1.0`
+# Kernel notes from the original bring-up
 
 ## Userspace requirements for the `v0.2.0` kernel candidate
 

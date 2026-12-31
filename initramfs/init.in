@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 # Parameterized Alpine Linux initramfs /init for Lenovo TB-X606V (achilles6_row_call).
 # Mode: @MODE@ ("boot" for persistent switch_root, "install" for RAM-only installer).
 # Target Alpine root is matched strictly by PARTUUID + PARTNAME + sector count.
@@ -20,6 +20,13 @@ TARGET_PARTUUID="@TARGET_PARTUUID@"
 TARGET_PARTNAME="@TARGET_PARTNAME@"
 TARGET_SECTORS="@TARGET_SECTORS@"
 MODE="@MODE@"
+
+if [ "$MODE" = "preview" ]; then
+	echo "CI preview: no root device or recovery credentials configured"
+	while true; do
+		sleep 60
+	done
+fi
 
 log() {
 	echo "x606v-init: $*" > /dev/kmsg 2>/dev/null || echo "x606v-init: $*"
@@ -143,15 +150,8 @@ start_usb_rescue() {
 		/usr/sbin/dropbear -s -g -j -k -R -E -p 172.16.42.1:22 >/dev/kmsg 2>&1 &
 		log "Dropbear SSH (key-only) listening on 172.16.42.1:22"
 	fi
-	(
-		while true; do
-			[ -e /dev/ttyGS0 ] && setsid -c /bin/sh </dev/ttyGS0 >/dev/ttyGS0 2>&1
-			sleep 1
-		done
-	) &
 	log "Rescue ready ($reason)"
 	while true; do
-		[ -e /dev/ttyS0 ] && setsid -c /bin/sh </dev/ttyS0 >/dev/ttyS0 2>&1
 		sleep 5
 	done
 }

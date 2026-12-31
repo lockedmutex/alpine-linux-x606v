@@ -1,0 +1,33 @@
+version: '3'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - >-
+        printf '%s\n' 'Available tasks: upgrade, upgrade:sign, upgrade:verify, preview, preview:verify'
+
+  upgrade:
+    desc: Build the unsigned upgrade image and matching modules
+    cmds:
+      - sh scripts/upgrade.sh build
+
+  upgrade:sign:
+    desc: Sign the upgrade image locally with AVB_KEY
+    cmds:
+      - sh scripts/upgrade.sh sign
+
+  upgrade:verify:
+    desc: Verify the upgrade artifacts offline
+    cmds:
+      - sh scripts/upgrade.sh verify
+
+  preview:
+    desc: Build a profile-free CI preview and matching modules
+    cmds:
+      - sh scripts/upgrade.sh preview
+
+  preview:verify:
+    desc: Verify the CI preview bundle
+    cmds:
+      - sh scripts/upgrade.sh verify-preview

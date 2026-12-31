@@ -1,0 +1,90 @@
+name: Build preview
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify on Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the build source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison cpio device-tree-compiler dwarves flex kmod libelf-dev libssl-dev zstd
+
+      - name: Read the pinned LLVM version
+        id: llvm
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("build.toml", "rb"))["kernel"]["llvm"])')
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install LLVM, Clang and LLD
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ steps.llvm.outputs.version }}
+          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-${{ steps.llvm.outputs.version }}/LLVM-${{ steps.llvm.outputs.version }}-Linux-X64.tar.xz
+
+      - name: Install Go Task
+        uses: go-task/setup-task@v2
+        with:
+          version: '3.55.0'
+
+      - name: Build and verify the public preview
+        run: |
+          task preview
+          task preview:verify
+
+      - name: Upload the verified bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: x606v-preview-${{ github.sha }}
+          path: dist/preview/
+          if-no-files-found: error
+
+  publish:
+    name: Publish tagged prerelease
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the preview from this build
+        uses: actions/download-artifact@v8
+        with:
+          name: x606v-preview-${{ github.sha }}
+          path: preview
+
+      - name: Verify release files
+        working-directory: preview
+        run: sha256sum -c SHA256SUMS
+
+      - name: Create the GitHub prerelease
+        working-directory: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --latest=false \
+            --title "Alpine Linux TB-X606V $GITHUB_REF_NAME preview" \
+            --notes "CI build only; hardware validation has not been performed on this bundle. The unsigned boot image is for inspection and cannot start the installed Alpine system. It contains no device profile or recovery credentials." \
+            boot-ci-preview-unsigned.img modules.tar.gz kernel.config \
+            mt6765-lenovo-tb-x606v.dtb build-metadata.txt alpine-inputs.txt SHA256SUMS

@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 description="Bring up MediaTek CONSYS gen4m Wi-Fi (hang-safe, non-blocking)"
 depend() {
 	need localmount modules
