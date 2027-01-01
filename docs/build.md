@@ -45,7 +45,7 @@ hardware test before it can be called a known-good replacement.
 
 ## Build on GitHub
 
-Pull requests and pushes to `main` build a preview on a GitHub-hosted
+Pull requests and pushes to `main` verify the build on a GitHub-hosted
 `ubuntu-latest` runner. An LLVM setup action installs the official Linux toolchain
 at the version pinned in `build.toml`, directly on the runner. The
 configuration check ignores the descriptive compiler banner, the pahole
@@ -53,16 +53,16 @@ version probe, and Rust compiler probes for this Rust-disabled kernel.
 It still checks the LLVM versions and kernel feature settings, including
 BTF support. The build requires pahole 1.31 or newer.
 Download the verified bundle under **Actions**, or start a build
-manually from the **Build preview** workflow.
+manually from the **Build Alpine Linux for TB-X606V** workflow.
 
-Pushing a prerelease tag such as `v0.1.0-rc.1` publishes that tag’s
-verified bundle as a GitHub prerelease. To release a new kernel, push
+Pushing a plain version tag such as `v0.4.1` publishes a regular GitHub
+source release after CI passes. To release a new kernel, push
 the kernel source, then update the pinned commit, release string,
 toolchain version if needed, and reference configuration checksum in
-`build.toml` before pushing an Alpine prerelease tag. CI always builds
-from that source. It publishes the compressed kernel, DTB, modules,
-config, symbol map, and a single commit-named bundle for the local packer.
-An Actions artifact from a `main` build is not a GitHub Release asset.
+`build.toml` before pushing an Alpine release tag. CI always builds
+from that source. Follow the release's Actions link and download the
+`x606v-build-*` artifact. It includes the individual files under
+`preview/` and a complete `x606v-build.tar.gz` with its checksum.
 
 The unsigned preview image has
 no device profile or SSH key. Its initramfs stops before looking for

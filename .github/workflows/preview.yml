@@ -1,4 +1,4 @@
-name: Build preview
+name: Build Alpine Linux for TB-X606V
 
 on:
   pull_request:
@@ -47,32 +47,40 @@ jobs:
         with:
           version: '3.55.0'
 
-      - name: Build and verify the public preview
+      - name: Build and verify kernel and modules
         run: |
           task preview
           task preview:verify
 
+      - name: Pack the complete build
+        run: |
+          tar -C dist/preview -czf dist/x606v-build.tar.gz .
+          (cd dist && sha256sum x606v-build.tar.gz > x606v-build.tar.gz.sha256)
+
       - name: Upload the verified bundle
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: x606v-preview-${{ github.sha }}
-          path: dist/preview/
+          name: x606v-build-${{ github.sha }}
+          path: |
+            dist/preview/
+            dist/x606v-build.tar.gz
+            dist/x606v-build.tar.gz.sha256
           if-no-files-found: error
 
   publish:
-    name: Publish tagged source prerelease
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    name: Publish tagged source release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Create the GitHub prerelease
+      - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false \
-            --title "Alpine Linux TB-X606V $GITHUB_REF_NAME preview" \
-            --notes "Source prerelease. The verified kernel and matching modules are available in the [Actions build artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Hardware validation is separate."
+            --verify-tag --latest \
+            --title "Alpine Linux for the Lenovo TB-X606V $GITHUB_REF_NAME" \
+            --notes "Download the [verified Actions build]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). It contains individual kernel, DTB and module files, checksums, and the complete x606v-build.tar.gz. Sign the device boot image locally. The Actions run verifies the build; it does not perform a tablet boot test."
