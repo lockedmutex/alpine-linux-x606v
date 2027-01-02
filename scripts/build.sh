@@ -313,5 +313,5 @@ case ${1:-} in
 		;;
 	sign) sign;;
 	verify|verify-preview) verify;;
-	*) fail "Usage: sh scripts/upgrade.sh build|sign|verify|preview|verify-preview";;
+	*) fail "Usage: sh scripts/build.sh build|sign|verify|preview|verify-preview";;
 esac

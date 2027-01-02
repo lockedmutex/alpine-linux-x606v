@@ -10,24 +10,24 @@ tasks:
   upgrade:
     desc: Package the upgrade image, preferring a matching released kernel
     cmds:
-      - sh scripts/upgrade.sh build
+      - sh scripts/build.sh build
 
   upgrade:sign:
     desc: Sign the upgrade image locally with AVB_KEY
     cmds:
-      - sh scripts/upgrade.sh sign
+      - sh scripts/build.sh sign
 
   upgrade:verify:
     desc: Verify the upgrade artifacts offline
     cmds:
-      - sh scripts/upgrade.sh verify
+      - sh scripts/build.sh verify
 
   preview:
     desc: Build a profile-free CI preview and matching modules
     cmds:
-      - sh scripts/upgrade.sh preview
+      - sh scripts/build.sh preview
 
   preview:verify:
     desc: Verify the CI preview bundle
     cmds:
-      - sh scripts/upgrade.sh verify-preview
+      - sh scripts/build.sh verify-preview
