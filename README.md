@@ -5,15 +5,6 @@ This repository builds and verifies the boot images, initramfs and headless
 services for the tablet. The [kernel source](https://github.com/lockedmutex/linux-x606v-mt8768ct)
 lives in a separate repository.
 
-## Status
-
-Linux `7.3.11-lockedmutex-v0.4.0` passed short tests for USB SSH, Wi-Fi,
-eMMC, microSD detection and DRAM scaling on the TB-X606V. Long-duration
-stability testing is still pending. The port still uses
-`maxcpus=4 clk_ignore_unused` at boot; Alpine brings the remaining CPU
-cores online afterward. The display and touchscreen are outside the
-headless scope.
-
 ## What is in this repository
 
 - `scripts/build.sh` and `Taskfile.yml` build, sign and verify boot images.
@@ -35,8 +26,7 @@ task upgrade
 AVB_KEY=/path/to/key.pem task upgrade:sign
 ```
 
-Fill in `config.local.toml` before running the tasks. On Fedora, use
-`go-task`. Releases link to CI builds of the kernel, device tree and
+Fill in `config.local.toml` before running the tasks. Releases link to CI builds of the kernel, device tree and
 matching modules; CI images are unsigned.
 
 ## Documentation
