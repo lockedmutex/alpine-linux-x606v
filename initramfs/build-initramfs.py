@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 """
 Build an Alpine Linux initramfs (.cpio.gz) from a prepared sysroot directory
 and alpine-x606v/initramfs/init.in template.
@@ -11,31 +13,33 @@ import os
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 
-def pack_cpio_gz(root_dir: str, out_gz: str) -> None:
-    file_list = []
-    for dp, dns, fns in os.walk(root_dir):
-        dns.sort()
-        fns.sort()
-        for n in [dp] + [os.path.join(dp, x) for x in fns] + [
-            os.path.join(dp, x) for x in dns if os.path.islink(os.path.join(dp, x))
-        ]:
-            file_list.append(os.path.relpath(n, root_dir))
-    seen = set()
-    uniq = [x for x in file_list if not (x in seen or seen.add(x))]
-    p = subprocess.Popen(
+def pack_initramfs(sysroot: str, output_path: str) -> None:
+    entries = []
+    for directory, subdirectories, filenames in os.walk(sysroot):
+        subdirectories.sort()
+        entries.append(os.path.relpath(directory, sysroot))
+        for filename in sorted(filenames):
+            entries.append(os.path.relpath(os.path.join(directory, filename), sysroot))
+        # os.walk does not descend into directory symlinks, but cpio needs them.
+        for subdirectory in subdirectories:
+            path = os.path.join(directory, subdirectory)
+            if os.path.islink(path):
+                entries.append(os.path.relpath(path, sysroot))
+
+    archive = subprocess.run(
         ["cpio", "-o", "-H", "newc", "-R", "0:0", "--quiet"],
-        cwd=root_dir,
+        cwd=sysroot,
+        input=("\n".join(dict.fromkeys(entries)) + "\n").encode("utf-8"),
         stdout=subprocess.PIPE,
-        stdin=subprocess.PIPE,
     )
-    cpio_bytes, _ = p.communicate(("\n".join(uniq) + "\n").encode("utf-8"))
-    if p.returncode != 0:
-        raise RuntimeError("cpio failed")
-    os.makedirs(os.path.dirname(os.path.abspath(out_gz)), exist_ok=True)
-    with gzip.open(out_gz, "wb", compresslevel=6) as f:
-        f.write(cpio_bytes)
+    if archive.returncode:
+        raise RuntimeError(f"cpio failed for {sysroot} (status {archive.returncode})")
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    with gzip.open(output_path, "wb", compresslevel=6) as compressed_archive:
+        compressed_archive.write(archive.stdout)
 
 
 def main() -> None:
@@ -53,7 +57,7 @@ def main() -> None:
     td = tempfile.mkdtemp(prefix="x606v-initrd-")
     try:
         shutil.copytree(args.sysroot, td, symlinks=True, dirs_exist_ok=True)
-        init_txt = open(args.template).read()
+        init_txt = Path(args.template).read_text()
         init_txt = (
             init_txt.replace("@MODE@", args.mode)
             .replace("@TARGET_PARTUUID@", args.partuuid.lower())
@@ -61,21 +65,21 @@ def main() -> None:
             .replace("@TARGET_SECTORS@", str(args.sectors))
         )
         init_path = os.path.join(td, "init")
-        open(init_path, "w").write(init_txt)
+        Path(init_path).write_text(init_txt)
         os.chmod(init_path, 0o755)
         os.makedirs(os.path.join(td, "newroot"), exist_ok=True)
         ssh_dir = os.path.join(td, "root/.ssh")
         os.makedirs(ssh_dir, exist_ok=True)
         os.chmod(ssh_dir, 0o700)
-        pub = open(args.ssh_pubkey).read().strip()
-        ak = os.path.join(ssh_dir, "authorized_keys")
-        open(ak, "w").write(pub + "\n")
-        os.chmod(ak, 0o600)
-        pack_cpio_gz(td, args.output)
+        public_key = Path(args.ssh_pubkey).read_text().strip()
+        authorized_keys = Path(ssh_dir) / "authorized_keys"
+        authorized_keys.write_text(public_key + "\n")
+        authorized_keys.chmod(0o600)
+        pack_initramfs(td, args.output)
     finally:
         shutil.rmtree(td)
 
-    data = open(args.output, "rb").read()
+    data = Path(args.output).read_bytes()
     print(f"OUT={args.output} SIZE={len(data)} SHA256={hashlib.sha256(data).hexdigest()}")
 
 

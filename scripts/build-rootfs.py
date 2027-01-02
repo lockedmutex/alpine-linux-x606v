@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 """
 Parameterized Alpine Linux ARM64 rootfs builder for Lenovo TB-X606V (MT8768CT).
 
@@ -13,6 +15,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+from pathlib import Path
 
 WIFI_MODULES = [
     ("crc8", "lib/crc/crc8.ko"),
@@ -22,7 +25,7 @@ WIFI_MODULES = [
     ("gen4m", "drivers/staging/mtk-connectivity/gen4m/wlan_drv_gen4m.ko"),
 ]
 
-FW_FILES = [
+FIRMWARE_FILENAMES = [
     "WIFI_RAM_CODE_soc1_0_1_1.bin",
     "soc1_0_patch_mcu_1_1_hdr.bin",
     "soc1_0_ram_mcu_1_1_hdr.bin",
@@ -34,12 +37,11 @@ FW_FILES = [
 ]
 
 
-def wf(root: str, rel: str, content: str, mode: int = 0o644) -> None:
-    p = os.path.join(root, rel.lstrip("/"))
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w") as f:
-        f.write(content)
-    os.chmod(p, mode)
+def write_rootfs_file(root: str, relative_path: str, content: str, mode: int = 0o644) -> None:
+    destination = Path(root) / relative_path.lstrip("/")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(content)
+    destination.chmod(mode)
 
 
 def main() -> None:
@@ -65,24 +67,24 @@ def main() -> None:
             tf.extractall(td, filter="fully_trusted")
 
         # Install stripped loadable kernel modules matching kernel_release
-        for sub, rel_ko in WIFI_MODULES:
-            src_ko = os.path.join(args.kernel_out, rel_ko)
-            if not os.path.isfile(src_ko):
-                raise FileNotFoundError(f"Missing kernel module: {src_ko}")
-            dst_dir = (
+        for subsystem, module_path in WIFI_MODULES:
+            source_module = os.path.join(args.kernel_out, module_path)
+            if not os.path.isfile(source_module):
+                raise FileNotFoundError(f"Missing kernel module: {source_module}")
+            module_directory = (
                 os.path.join(td, f"lib/modules/{args.kernel_release}/kernel/lib/crc")
-                if sub == "crc8"
-                else os.path.join(td, f"lib/modules/{args.kernel_release}/kernel/drivers/staging/mtk-connectivity/{sub}")
+                if subsystem == "crc8"
+                else os.path.join(td, f"lib/modules/{args.kernel_release}/kernel/drivers/staging/mtk-connectivity/{subsystem}")
             )
-            os.makedirs(dst_dir, exist_ok=True)
-            dst_ko = os.path.join(dst_dir, os.path.basename(src_ko))
-            shutil.copy2(src_ko, dst_ko)
-            subprocess.check_call(["llvm-strip", "--strip-debug", dst_ko])
+            os.makedirs(module_directory, exist_ok=True)
+            installed_module = os.path.join(module_directory, os.path.basename(source_module))
+            shutil.copy2(source_module, installed_module)
+            subprocess.check_call(["llvm-strip", "--strip-debug", installed_module])
 
         if args.firmware_dir:
             fw_dst = os.path.join(td, "lib/firmware")
             os.makedirs(fw_dst, exist_ok=True)
-            for fn in FW_FILES:
+            for fn in FIRMWARE_FILENAMES:
                 sp = os.path.join(args.firmware_dir, fn)
                 if not os.path.isfile(sp):
                     raise FileNotFoundError(f"Missing firmware file: {sp}")
@@ -96,26 +98,26 @@ def main() -> None:
                 if fn.endswith(".apk"):
                     shutil.copy2(os.path.join(args.apk_dir, fn), os.path.join(apk_dst, fn))
 
-        pub = open(args.ssh_pubkey).read().strip()
-        wf(td, "/root/.ssh/authorized_keys", pub + "\n", 0o600)
+        public_key = Path(args.ssh_pubkey).read_text().strip()
+        write_rootfs_file(td, "/root/.ssh/authorized_keys", public_key + "\n", 0o600)
         os.chmod(os.path.join(td, "root/.ssh"), 0o700)
 
-        wf(td, "/etc/hostname", f"{args.hostname}\n")
-        wf(td, "/etc/hosts", f"127.0.0.1\tlocalhost {args.hostname}\n::1\t\tlocalhost {args.hostname}\n")
-        wf(td, "/etc/fstab", f"PARTUUID={args.partuuid.lower()}\t/\text4\trw,noatime,errors=remount-ro\t0 1\n")
-        wf(td, "/etc/apk/repositories",
+        write_rootfs_file(td, "/etc/hostname", f"{args.hostname}\n")
+        write_rootfs_file(td, "/etc/hosts", f"127.0.0.1\tlocalhost {args.hostname}\n::1\t\tlocalhost {args.hostname}\n")
+        write_rootfs_file(td, "/etc/fstab", f"PARTUUID={args.partuuid.lower()}\t/\text4\trw,noatime,errors=remount-ro\t0 1\n")
+        write_rootfs_file(td, "/etc/apk/repositories",
            "https://dl-cdn.alpinelinux.org/alpine/v3.25/main\n"
            "https://dl-cdn.alpinelinux.org/alpine/v3.25/community\n")
-        wf(td, "/etc/resolv.conf", "nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        write_rootfs_file(td, "/etc/resolv.conf", "nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
 
         # Install OpenRC scripts & helpers
-        guard = open(os.path.join(openrc_dir, "x606v-storage-guard.in")).read()
+        guard = (Path(openrc_dir) / "x606v-storage-guard.in").read_text()
         guard = (
             guard.replace("@TARGET_PARTUUID@", args.partuuid.lower())
             .replace("@TARGET_PARTNAME@", args.partname)
             .replace("@TARGET_SECTORS@", str(args.sectors))
         )
-        wf(td, "/usr/local/sbin/x606v-storage-guard", guard, 0o755)
+        write_rootfs_file(td, "/usr/local/sbin/x606v-storage-guard", guard, 0o755)
         for src, dst, mode in [
             ("x606v-usb-gadget-up", "/usr/local/sbin/x606v-usb-gadget-up", 0o755),
             ("achilles6-wifi-start", "/usr/local/sbin/achilles6-wifi-start", 0o755),
@@ -132,7 +134,7 @@ def main() -> None:
             shutil.copy2(os.path.join(openrc_dir, src), os.path.join(td, dst.lstrip("/")))
             os.chmod(os.path.join(td, dst.lstrip("/")), mode)
 
-        wf(td, "/etc/inittab",
+        write_rootfs_file(td, "/etc/inittab",
            "::sysinit:/sbin/openrc sysinit\n"
            "::sysinit:/sbin/openrc boot\n"
            "::sysinit:/usr/local/sbin/x606v-usb-gadget-up\n"
@@ -154,7 +156,7 @@ def main() -> None:
     finally:
         shutil.rmtree(td)
 
-    data = open(args.output, "rb").read()
+    data = Path(args.output).read_bytes()
     print(f"OUT={args.output} SIZE={len(data)} SHA256={hashlib.sha256(data).hexdigest()}")
 
 

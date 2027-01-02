@@ -1,8 +1,11 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 # Parameterized Alpine Linux initramfs /init for Lenovo TB-X606V (achilles6_row_call).
 # Mode: @MODE@ ("boot" for persistent switch_root, "install" for RAM-only installer).
 # Target Alpine root is matched strictly by PARTUUID + PARTNAME + sector count.
+
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 
@@ -33,27 +36,24 @@ log() {
 }
 
 is_internal_emmc() {
-	sys="$1"
-	real=$(readlink -f "$sys" 2>/dev/null || echo "")
-	case "$real" in
+	block_sysfs_path="$1"
+	controller_path=$(readlink -f "$block_sysfs_path" 2>/dev/null || echo "")
+	case "$controller_path" in
 		*11230000.mmc*|*bootdevice*) return 0 ;;
 	esac
-	if [ -r "$sys/device/type" ]; then
-		[ "$(cat "$sys/device/type" 2>/dev/null)" = "MMC" ] && return 0
-	fi
-	return 1
+	[ -r "$block_sysfs_path/device/type" ] || return 1
+	[ "$(cat "$block_sysfs_path/device/type" 2>/dev/null)" = "MMC" ]
 }
 
 is_target_root_part() {
-	sys="$1"
-	[ -r "$sys/size" ] || return 1
-	sz=$(cat "$sys/size" 2>/dev/null || echo 0)
-	[ "$sz" = "$TARGET_SECTORS" ] || return 1
-	pn=$(grep -m1 '^PARTNAME=' "$sys/uevent" 2>/dev/null | cut -d= -f2)
-	[ "$pn" = "$TARGET_PARTNAME" ] || return 1
-	pu=$(grep -m1 '^PARTUUID=' "$sys/uevent" 2>/dev/null | cut -d= -f2 | tr 'A-F' 'a-f')
-	[ "$pu" = "$TARGET_PARTUUID" ] || return 1
-	return 0
+	partition_sysfs_path="$1"
+	[ -r "$partition_sysfs_path/size" ] || return 1
+	partition_sectors=$(cat "$partition_sysfs_path/size" 2>/dev/null || echo 0)
+	[ "$partition_sectors" = "$TARGET_SECTORS" ] || return 1
+	partition_name=$(grep -m1 '^PARTNAME=' "$partition_sysfs_path/uevent" 2>/dev/null | cut -d= -f2)
+	[ "$partition_name" = "$TARGET_PARTNAME" ] || return 1
+	partition_uuid=$(grep -m1 '^PARTUUID=' "$partition_sysfs_path/uevent" 2>/dev/null | cut -d= -f2 | tr 'A-F' 'a-f')
+	[ "$partition_uuid" = "$TARGET_PARTUUID" ]
 }
 
 set_ro() {

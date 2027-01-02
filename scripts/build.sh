@@ -1,5 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 set -eu
 umask 077
 export LC_ALL=C
@@ -49,7 +51,7 @@ require() {
 	done
 }
 
-start_work() {
+prepare_build_workspace() {
 	mkdir -p "$project/out" "$project/dist"
 	mkdir "$project/.build.lock" || fail "Another upgrade command is running (or left .build.lock after interruption)"
 	locked=yes
@@ -66,7 +68,11 @@ download_inputs() {
 		if [ ! -f "$cache/$name" ]; then
 			[ "${X606V_OFFLINE:-0}" = 0 ] || fail "Offline cache miss: $name"
 			curl --fail --location --silent --show-error \
-				"$mirror/$directory/$name" -o "$work/download"
+				"$mirror/$directory/$name" -o "$work/download" || {
+				download_status=$?
+				printf 'Unable to download Alpine input: %s\n' "$name" >&2
+				exit "$download_status"
+			}
 			printf '%s  %s\n' "$digest" "$work/download" | sha256sum -c -
 			mv "$work/download" "$cache/$name"
 		fi
@@ -132,6 +138,7 @@ build_kernel() {
 }
 
 stage_kernel() {
+	# Check the module release before packaging so users cannot install a mixed bundle.
 	boot=$kernel_out/arch/arm64/boot
 	mkdir "$kernel_files"
 	cp "$kernel_out/.config" "$kernel_files/kernel.config"
@@ -224,6 +231,7 @@ build_ramdisk() {
 	[ -x "$root/bin/busybox" ] && [ -x "$root/usr/sbin/dropbear" ] || fail "Incomplete initramfs sysroot"
 	(
 		cd "$root"
+		# Stable timestamps and entry order keep the archive reproducible.
 		find . -exec touch -h -d "@${SOURCE_DATE_EPOCH:-0}" {} +
 		find . -print0 > "$work/cpio.entries"
 		sort -z "$work/cpio.entries" > "$work/cpio.sorted"
@@ -232,7 +240,7 @@ build_ramdisk() {
 	gzip -n -c "$work/ramdisk.cpio" > "$work/initramfs.cpio.gz"
 }
 
-stage_upgrade() {
+stage_build_artifacts() {
 	destination=$work/artifacts
 	mkdir "$destination"
 	cp "$kernel_files/"* "$destination/"
@@ -259,7 +267,7 @@ stage_upgrade() {
 	mv -T "$destination" "$artifacts"
 }
 
-verify() {
+verify_build_artifacts() {
 	cd "$artifacts"
 	sha256sum -c SHA256SUMS
 	gzip -t modules.tar.gz
@@ -270,12 +278,12 @@ verify() {
 	fi
 }
 
-sign() {
+sign_boot_image() {
 	require avbtool
 	: "${AVB_KEY:?Set AVB_KEY to the path to your local RSA-2048 AVB key}"
-	start_work
+	prepare_build_workspace
 	[ ! -e "$artifacts/boot.img" ] || fail "Signed boot.img already exists"
-	(verify)
+	(verify_build_artifacts)
 	cp "$artifacts/boot-upgrade-unsigned.img" "$work/boot.img"
 	avbtool add_hash_footer --image "$work/boot.img" --partition_name boot \
 		--partition_size 33554432 --algorithm SHA256_RSA2048 --key "$AVB_KEY"
@@ -304,14 +312,14 @@ case ${1:-} in
 			require ssh-keygen
 			read_profile
 		fi
-		start_work
+		prepare_build_workspace
 		[ ! -e "$artifacts" ] || fail "Move the existing $artifacts bundle before rebuilding"
 		download_inputs
 		select_kernel
 		build_ramdisk
-		stage_upgrade
+		stage_build_artifacts
 		;;
-	sign) sign;;
-	verify|verify-preview) verify;;
+	sign) sign_boot_image;;
+	verify|verify-preview) verify_build_artifacts;;
 	*) fail "Usage: sh scripts/build.sh build|sign|verify|preview|verify-preview";;
 esac

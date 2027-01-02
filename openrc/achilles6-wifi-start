@@ -1,12 +1,14 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 # POSIX sh (Alpine BusyBox ash) adaptation of omamobile-wifi-start.
 # Hang-safe CONSYS gen4m Wi-Fi bring-up using a synced marker file.
 set -eu
 
-state="${ACHILLES6_WIFI_STATE:-/var/lib/achilles6}"
-marker="$state/wifi-bringup-started"
-dev="${ACHILLES6_WIFI_DEV:-/dev/wmtWifi}"
+state_directory="${ACHILLES6_WIFI_STATE:-/var/lib/achilles6}"
+marker="$state_directory/wifi-bringup-started"
+wifi_device="${ACHILLES6_WIFI_DEV:-/dev/wmtWifi}"
 
 log() { echo "achilles6-wifi: $*"; }
 
@@ -20,23 +22,23 @@ if [ -e "$marker" ]; then
 	exit 0
 fi
 
-if [ ! -w "$dev" ]; then
-	log "$dev not present; skipping Wi-Fi bring-up"
+if [ ! -w "$wifi_device" ]; then
+	log "$wifi_device not present; skipping Wi-Fi bring-up"
 	exit 0
 fi
 
-mkdir -p "$state"
+mkdir -p "$state_directory"
 date -u +"%Y-%m-%dT%H:%M:%SZ" > "$marker"
 sync
 
-finish() {
+clear_bringup_marker() {
 	rm -f "$marker"
 	sync
 }
 
-if ! echo 1 > "$dev"; then
-	finish
-	log "writing $dev failed; cleared hang marker" >&2
+if ! echo 1 > "$wifi_device"; then
+	clear_bringup_marker
+	log "writing $wifi_device failed; cleared hang marker" >&2
 	exit 1
 fi
-finish
+clear_bringup_marker

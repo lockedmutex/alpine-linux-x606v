@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 import argparse
 import hashlib
 import json
@@ -22,7 +24,7 @@ KERNEL_FILES = {
 }
 
 
-def find_asset(repository, name):
+def find_release_asset(repository, name):
     page = 1
     while True:
         url = f"https://api.github.com/repos/{repository}/releases?per_page=100&page={page}"
@@ -48,8 +50,8 @@ def verify_digest(archive, digest):
         raise ValueError(f"Kernel release asset checksum mismatch: {archive.name}")
 
 
-def download(repository, name, cache):
-    asset = find_asset(repository, name)
+def cache_release_bundle(repository, name, cache):
+    asset = find_release_asset(repository, name)
     if asset is None:
         return None
     url = asset["browser_download_url"]
@@ -60,6 +62,7 @@ def download(repository, name, cache):
         raise ValueError("GitHub did not provide a SHA-256 digest for the kernel asset")
     cache.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=cache.parent) as directory:
+        # Expose the cache entry only after verifying the archive.
         staged = Path(directory) / "verified"
         staged.mkdir()
         archive = staged / name
@@ -71,7 +74,7 @@ def download(repository, name, cache):
     return cache / name
 
 
-def unpack(archive, destination, expected):
+def unpack_kernel_bundle(archive, destination, expected):
     with tarfile.open(archive, "r:gz") as bundle:
         members = bundle.getmembers()
         if (
@@ -112,10 +115,10 @@ def main():
     try:
         if cache.exists():
             verify_digest(archive, digest.read_text().strip())
-        elif args.offline or download(args.repository, name, cache) is None:
+        elif args.offline or cache_release_bundle(args.repository, name, cache) is None:
             print(f"No released kernel bundle available for {args.commit}", file=sys.stderr)
             return 3
-        unpack(archive, args.output, {
+        unpack_kernel_bundle(archive, args.output, {
             "kernel_commit": args.commit,
             "kernel_release": args.release,
             "llvm": args.llvm,

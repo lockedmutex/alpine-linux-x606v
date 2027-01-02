@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026-2027 lockedmutex
 # SPDX-License-Identifier: BSD-2-Clause
+
 """
 Reusable Android boot header v2 packager for Lenovo TB-X606V (MT8768CT / MT6765).
 
@@ -19,6 +21,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from pathlib import Path
 
 DEFAULT_CMDLINE = "bootopt=64S3,32N2,64N2 console=ttyS0,921600n1 panic=10 maxcpus=4 clk_ignore_unused"
 DEFAULT_PART_SIZE = 33554432
@@ -28,8 +31,8 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def align(n: int, p: int) -> int:
-    return (n + p - 1) // p * p
+def align(size: int, page_size: int) -> int:
+    return (size + page_size - 1) // page_size * page_size
 
 
 def main() -> None:
@@ -70,20 +73,22 @@ def main() -> None:
         assert (magic, dt_hdr_sz, entry_sz, entry_cnt, entries_off, dt_page_sz, dt_ver) == (0xd7b7ab1e, 32, 32, 1, 32, 2048, 0)
         old_custom = old_dt_hdr[48:64]
 
-    kernel_gz = open(args.kernel_gz, "rb").read()
-    k_raw = open(args.kernel_raw, "rb").read()
-    assert gzip.decompress(kernel_gz) == k_raw, "Image.gz does not match Image"
-    assert k_raw[56:60] == b"ARM\x64", "Invalid ARM64 Image magic"
-    image_size = struct.unpack_from("<Q", k_raw, 16)[0]
+    compressed_kernel = Path(args.kernel_gz).read_bytes()
+    uncompressed_kernel = Path(args.kernel_raw).read_bytes()
+    if gzip.decompress(compressed_kernel) != uncompressed_kernel:
+        ap.error("Image.gz does not match Image")
+    if uncompressed_kernel[56:60] != b"ARM\x64":
+        ap.error("Invalid ARM64 Image magic")
+    image_size = struct.unpack_from("<Q", uncompressed_kernel, 16)[0]
     assert k_addr + image_size <= dtb_addr, f"Kernel overlaps DTB: {k_addr + image_size:#x} > {dtb_addr:#x}"
     assert dtb_addr + 0x100000 <= r_addr, f"DTB too close to ramdisk: {dtb_addr:#x} vs {r_addr:#x}"
 
-    ramdisk = open(args.ramdisk, "rb").read()
-    rd_sha = sha256(ramdisk)
-    if args.expected_ramdisk_sha256:
-        assert rd_sha == args.expected_ramdisk_sha256, f"Ramdisk SHA mismatch: {rd_sha}"
+    ramdisk = Path(args.ramdisk).read_bytes()
+    ramdisk_digest = sha256(ramdisk)
+    if args.expected_ramdisk_sha256 and ramdisk_digest != args.expected_ramdisk_sha256:
+        ap.error(f"Ramdisk SHA mismatch: {ramdisk_digest}")
 
-    raw_dtb = open(args.dtb, "rb").read()
+    raw_dtb = Path(args.dtb).read_bytes()
     assert struct.unpack_from(">I", raw_dtb, 0)[0] == 0xd00dfeed, "Invalid FDT magic"
     dt_total = 64 + len(raw_dtb)
     dt_hdr = struct.pack(">8I", 0xd7b7ab1e, dt_total, 32, 32, 1, 32, 2048, 0)
@@ -91,14 +96,15 @@ def main() -> None:
     dt_table = dt_hdr + dt_entry + raw_dtb
     if args.wrapped_dtb_out:
         os.makedirs(os.path.dirname(os.path.abspath(args.wrapped_dtb_out)), exist_ok=True)
-        open(args.wrapped_dtb_out, "wb").write(dt_table)
+        Path(args.wrapped_dtb_out).write_bytes(dt_table)
 
     cmd_bytes = args.cmdline.encode("ascii")
     assert len(cmd_bytes) < 512, "cmdline exceeds Android header field"
 
     hdr = bytearray(page_sz)
     hdr[:8] = b"ANDROID!"
-    struct.pack_into("<10I", hdr, 8, len(kernel_gz), k_addr, len(ramdisk), r_addr, s_sz, s_addr, tags_addr, page_sz, hdr_ver, os_ver)
+    struct.pack_into("<10I", hdr, 8, len(compressed_kernel), k_addr, len(ramdisk),
+                     r_addr, s_sz, s_addr, tags_addr, page_sz, hdr_ver, os_ver)
     hdr[48:64] = name
     hdr[64:64 + len(cmd_bytes)] = cmd_bytes
     hdr[576:608] = id_bytes
@@ -106,13 +112,13 @@ def main() -> None:
     struct.pack_into("<IQIIQ", hdr, 1632, rec_dtbo_sz, rec_dtbo_off, hdr_sz, len(dt_table), dtb_addr)
 
     raw = bytearray(hdr)
-    raw += kernel_gz + b"\x00" * (align(len(kernel_gz), page_sz) - len(kernel_gz))
+    raw += compressed_kernel + b"\x00" * (align(len(compressed_kernel), page_sz) - len(compressed_kernel))
     raw += ramdisk + b"\x00" * (align(len(ramdisk), page_sz) - len(ramdisk))
     raw += dt_table + b"\x00" * (align(len(dt_table), page_sz) - len(dt_table))
 
     assert align(len(raw), 4096) + 69632 <= args.part_size, "Insufficient partition space for AVB"
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    open(args.output, "wb").write(raw)
+    Path(args.output).write_bytes(raw)
 
     if not args.avb_key:
         print(f"Unsigned image: {args.output}")
@@ -128,17 +134,17 @@ def main() -> None:
         avb_cmd += ["--salt", args.avb_salt]
     subprocess.check_call(avb_cmd)
 
-    final = open(args.output, "rb").read()
+    final = Path(args.output).read_bytes()
     assert len(final) == args.part_size, f"Expected {args.part_size}, got {len(final)}"
     avb_off = align(len(raw), 4096)
     assert final[avb_off:avb_off + 4] == b"AVB0", "Missing AVB0 magic"
     assert final[-64:-60] == b"AVBf", "Missing AVBf footer"
 
     rk_off = page_sz
-    rr_off = rk_off + align(len(kernel_gz), page_sz)
+    rr_off = rk_off + align(len(compressed_kernel), page_sz)
     rd_off = rr_off + align(len(ramdisk), page_sz)
-    assert sha256(final[rk_off:rk_off + len(kernel_gz)]) == sha256(kernel_gz)
-    assert sha256(final[rr_off:rr_off + len(ramdisk)]) == rd_sha
+    assert sha256(final[rk_off:rk_off + len(compressed_kernel)]) == sha256(compressed_kernel)
+    assert sha256(final[rr_off:rr_off + len(ramdisk)]) == ramdisk_digest
     assert struct.unpack_from(">I", final, rd_off)[0] == 0xd7b7ab1e
     assert sha256(final[rd_off + 64:rd_off + 64 + len(raw_dtb)]) == sha256(raw_dtb)
 
@@ -154,11 +160,11 @@ def main() -> None:
     if args.stock_dtbo and os.path.isfile(args.stock_dtbo):
         td2 = tempfile.mkdtemp(prefix="dtbo-pkg-")
         try:
-            dtbo0 = open(args.stock_dtbo, "rb").read()
+            dtbo0 = Path(args.stock_dtbo).read_bytes()
             e_sz, e_off = struct.unpack_from(">II", dtbo0, 32)
             dtbo0_path = os.path.join(td2, "dtbo0.dtb")
             merged_path = os.path.join(td2, "merged.dtb")
-            open(dtbo0_path, "wb").write(dtbo0[e_off:e_off + e_sz])
+            Path(dtbo0_path).write_bytes(dtbo0[e_off:e_off + e_sz])
             subprocess.check_call(["fdtoverlay", "-i", args.dtb, "-o", merged_path, dtbo0_path])
             dts_out = subprocess.check_output(["dtc", "-I", "dtb", "-O", "dts", merged_path], text=True, stderr=subprocess.DEVNULL)
             assert "sgmicro,sgm37604a" in dts_out, "sgm37604a missing after dtbo overlay!"
@@ -170,13 +176,13 @@ def main() -> None:
             shutil.rmtree(td2)
 
     h = sha256(final)
-    open(args.output + ".sha256", "w").write(f"{h}  {os.path.basename(args.output)}\n")
+    Path(args.output + ".sha256").write_text(f"{h}  {os.path.basename(args.output)}\n")
     print(f"OUT_IMG={args.output}")
     print(f"SIZE={len(final)}")
     print(f"SHA256={h}")
-    print(f"KERNEL_GZ_SIZE={len(kernel_gz)} IMAGE_SIZE={image_size} ({image_size/1024/1024:.2f} MiB) END={k_addr + image_size:#x} < DTB={dtb_addr:#x}")
-    print(f"KERNEL_GZ_SHA256={sha256(kernel_gz)}")
-    print(f"RAMDISK_SHA256={rd_sha}")
+    print(f"KERNEL_GZ_SIZE={len(compressed_kernel)} IMAGE_SIZE={image_size} ({image_size/1024/1024:.2f} MiB) END={k_addr + image_size:#x} < DTB={dtb_addr:#x}")
+    print(f"KERNEL_GZ_SHA256={sha256(compressed_kernel)}")
+    print(f"RAMDISK_SHA256={ramdisk_digest}")
     print(f"DTB_SHA256={sha256(raw_dtb)}")
     print(f"DT_TABLE_SIZE={len(dt_table)}")
     print(f"CMDLINE={args.cmdline}")
