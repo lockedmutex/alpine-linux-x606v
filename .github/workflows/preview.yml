@@ -47,7 +47,13 @@ jobs:
         with:
           version: '3.55.0'
 
+      - name: Set up the Clang compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
       - name: Build and verify kernel and modules
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          X606V_USE_SCCACHE: "1"
         run: |
           task preview
           task preview:verify

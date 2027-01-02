@@ -54,6 +54,10 @@ It still checks the LLVM versions and kernel feature settings, including
 BTF support. The build requires pahole 1.31 or newer.
 Download the verified bundle under **Actions**, or start a build
 manually from the **Build Alpine Linux for TB-X606V** workflow.
+CI uses sccache for Clang compilation. The post-job cache statistics
+show object cache hits; linking and packaging still run. Local builds
+use Clang directly unless `X606V_USE_SCCACHE=1` is set and `sccache`
+is installed.
 
 Pushing a plain version tag such as `v0.4.1` publishes a regular GitHub
 source release after CI passes. To release a new kernel, push

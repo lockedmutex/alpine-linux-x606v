@@ -75,6 +75,9 @@ download_inputs() {
 }
 
 kbuild() {
+	if [ "${X606V_USE_SCCACHE:-0}" = 1 ]; then
+		set -- 'CC=sccache clang' "$@"
+	fi
 	make -C "$source" O="$kernel_out" ARCH=arm64 LLVM=1 LOCALVERSION= \
 		KBUILD_BUILD_USER=lockedmutex KBUILD_BUILD_HOST=x606v-builder \
 		KCFLAGS=-mtune=cortex-a53 "$@"
